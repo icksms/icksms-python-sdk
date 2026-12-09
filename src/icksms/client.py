@@ -28,6 +28,35 @@ from .exceptions import (
 
 DEFAULT_BASE_URL = "https://icksms.com"
 
+# Localhost is allowed over plain HTTP for local testing/mocks only.
+_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
+
+
+def _check_base_url(base_url: str) -> str:
+    """Validate ``base_url``.
+
+    The API key travels in the ``X-Api-Key`` request header, so plain HTTP would
+    expose it in transit. Only HTTPS is accepted (localhost may use HTTP).
+    """
+    url = (base_url or "").strip().rstrip("/")
+    if not url:
+        return DEFAULT_BASE_URL
+    low = url.lower()
+    if low.startswith("https://"):
+        return url
+    if low.startswith("http://"):
+        host_part = low[len("http://"):].split("/")[0]
+        host = host_part.rsplit(":", 1)[0] if host_part.count(":") == 1 else host_part
+        if host in _LOCAL_HOSTS:
+            return url
+        raise ValueError(
+            "base_url must use https:// — the API key is sent in a request "
+            "header, so plain HTTP would expose it. Use https://icksms.com."
+        )
+    raise ValueError(
+        "base_url must be an absolute URL such as https://icksms.com."
+    )
+
 
 class IcksmsClient:
     """Thin wrapper over the icksms HTTP API.
@@ -58,14 +87,17 @@ class IcksmsClient:
                 "Get a key at https://icksms.com (API docs page)."
             )
         self._api_key = key
-        self._base_url = base_url.rstrip("/")
+        self._base_url = _check_base_url(base_url)
         self._timeout = timeout
         self._max_retries = max_retries
+        # follow_redirects=False: the API never redirects, and httpx forwards
+        # custom headers (including X-Api-Key) across hosts on redirect — a
+        # redirect would leak the key to whatever host it points at.
         self._client = httpx.Client(
             base_url=self._base_url,
             timeout=timeout,
             headers={"X-Api-Key": key, "Accept": "application/json"},
-            follow_redirects=True,
+            follow_redirects=False,
         )
 
     # ---------------------------------------------------------------- plumbing
@@ -117,6 +149,15 @@ class IcksmsClient:
                     )
                 time.sleep(2 ** (attempt - 1))
                 continue
+
+            if 300 <= response.status_code < 400:
+                # follow_redirects=False above; the API is not expected to redirect.
+                # Refuse instead of following, so X-Api-Key is never forwarded to
+                # whatever host the redirect points at.
+                raise ApiError(
+                    f"Unexpected redirect ({response.status_code}) from {method} {path}; "
+                    "not followed so the API key is not forwarded to another host."
+                )
 
             return _handle(response)
 

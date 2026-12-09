@@ -34,4 +34,13 @@ __all__ = [
     "Timeout",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.1.2"
+try:  # keep __version__ in sync with the installed distribution metadata
+    from importlib.metadata import PackageNotFoundError, version as _dist_version
+
+    try:
+        __version__ = _dist_version("icksms")
+    except PackageNotFoundError:
+        pass
+except Exception:  # pragma: no cover - very old Python
+    pass
