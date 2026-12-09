@@ -17,7 +17,7 @@ pip install icksms
 Or from source:
 
 ```bash
-git clone https://github.com/shayuyy1313/icksms-python-sdk.git
+git clone https://github.com/icksms/icksms-python-sdk.git
 cd icksms-python-sdk
 pip install -e .
 ```
